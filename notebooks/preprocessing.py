@@ -1,40 +1,44 @@
-# provides access to system-specific parameters and functions
-import sys
-# helps with file and directory operations, enviornment variables, and process control
-import os
-# for image loading, processing, and manipulation
-import cv2
-import shutil
+from pathlib import Path
 
-import matplotlib # for plotting and visualization
-import matplotlib.pyplot as plt
-import numpy as np
-import pandas as pd
-import warnings
-warnings.filterwarnings('ignore')
-from mpl_toolkits.mplot3d import axes3d # for creating 3D plots
-from tqdm import tqdm # library used for displaying progress bars for loops
-from sklearn.model_selection import train_test_split
+DATA_DIR = Path(__file__).resolve().parents[1] / "Data"
+CLASSES = ["Mild Dementia", "Moderate Dementia", "Non Demented", "Very mild Dementia"]
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}
 
-import tensorflow as tf
 
-import pathlib
+def image_paths(data_dir=DATA_DIR):
+    """Return image paths and integer labels in the project's class order."""
+    data_dir = Path(data_dir)
+    paths, labels = [], []
+    for label, class_name in enumerate(CLASSES):
+        class_dir = data_dir / class_name
+        if not class_dir.is_dir():
+            raise FileNotFoundError(f"Missing dataset directory: {class_dir}")
+        files = sorted(
+            p for p in class_dir.iterdir()
+            if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS
+        )
+        if not files:
+            raise ValueError(f"No images found in {class_dir}")
+        paths.extend(str(p) for p in files)
+        labels.extend([label] * len(files))
+    return paths, labels
 
-from tensorflow.keras.preprocessing.image import ImageDataGenerator
-import random 
 
-data_dir = pathlib.Path(DATASET_PATH)
+def load_images(data_dir=DATA_DIR, image_size=(128, 128), normalize=True):
+    """Load flattened grayscale images; image_size is (width, height)."""
+    import numpy as np
+    from PIL import Image
 
-IMG_SIZE = 176 # resize images to 176 x 176
-BRIGHT_RANGE = [0.8, 1.2] # adjust brightness to 80 - 120% of original
-ZOOM = [0.99, 1.01] # range of zoom -- 1% in or out
-FILL_MODE = "constant"
-DATA_FORMAT = "channels_last"
-
-# imagedatagenerators
-# rescale: normalizes pixel values by dividing by 255 --> bring values in range [0, 1]
-# brightness_range: randomly adjusts brightness within specified range 
-# zoom_range: randomly zoomes in/out within specifed range
-# horizontal_flip: randomly flips images horizontally for more variety
-# want augmentation in training data but not test/validation --> just rescale
-train_image_generator = ImageDataGenerator(rescale = 1./255, brightness_range = BRIGHT_RANGE, zoom_range = ZOOM, data_format = DATA_FORMAT, fill_mode = FILL_MODE, horizontal_flip = True)
+    paths, labels = image_paths(data_dir)
+    dtype = np.float32 if normalize else np.uint8
+    images = np.empty((len(paths), image_size[0] * image_size[1]), dtype=dtype)
+    for i, path in enumerate(paths):
+        try:
+            with Image.open(path) as img:
+                pixels = np.asarray(img.convert("L").resize(image_size))
+            images[i] = pixels.ravel()
+        except OSError as exc:
+            raise ValueError(f"Could not read image: {path}") from exc
+        if normalize:
+            images[i] /= 255.0
+    return images, np.asarray(labels, dtype=np.int32)
